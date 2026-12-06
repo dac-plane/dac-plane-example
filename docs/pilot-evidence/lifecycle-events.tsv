@@ -1,0 +1,12 @@
+attention_request	create	pending
+attempt	await_input	waiting_input
+task	await_input	waiting_input
+attention_request	decide	decided
+attention_request	dispatch	dispatching
+attention_request	deliver	delivered
+attention_request	consume	consumed
+provider_operation	reconcile	succeeded
+provider_operation	reconcile	succeeded
+provider_operation	reconcile	succeeded
+provider_operation	reconcile	succeeded
+task	accept	succeeded

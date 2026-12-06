@@ -1,0 +1,35 @@
+pnpm -r test
+Scope: 3 of 4 workspace projects
+packages/surface-client test$ vitest run
+packages/surface-client test:
+packages/surface-client test:  RUN  v5.1.0 packages/surface-client
+packages/surface-client test:
+packages/surface-client test:
+packages/surface-client test:  Test Files  1 passed (1)
+packages/surface-client test:       Tests  2 passed (2)
+packages/surface-client test:    Start at  14:54:57
+packages/surface-client test:    Duration  234ms (tests 37%, import 26%, transform 21%, worker 16%)
+packages/surface-client test:
+packages/surface-client test: Done
+apps/server test$ vitest run
+apps/web test$ vitest run
+apps/server test:
+apps/server test:  RUN  v5.1.0 apps/server
+apps/server test:
+apps/web test:
+apps/web test:  RUN  v5.1.0 apps/web
+apps/web test:
+apps/server test:
+apps/server test:  Test Files  5 passed (5)
+apps/server test:       Tests  44 passed (44)
+apps/server test:    Start at  14:54:57
+apps/server test:    Duration  970ms (import 67%, tests 24%, transform 8%, worker 1%)
+apps/server test:
+apps/server test: Done
+apps/web test:
+apps/web test:  Test Files  3 passed (3)
+apps/web test:       Tests  14 passed (14)
+apps/web test:    Start at  14:54:57
+apps/web test:    Duration  1.62s (environment 75%, import 12%, tests 10%, transform 3%)
+apps/web test:
+apps/web test: Done
