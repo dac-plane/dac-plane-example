@@ -27,6 +27,13 @@ const forwardedResponseHeaders = [
   "location",
   "retry-after",
   "cache-control",
+  // An artifact download (ADR-0025): served as an attachment of known length
+  // and digest, and sandboxed, because the bytes are agent output.
+  "content-disposition",
+  "content-length",
+  "repr-digest",
+  "x-content-type-options",
+  "content-security-policy",
 ];
 
 // A path below the tenant: identifier-like segments only, so nothing can
@@ -123,6 +130,8 @@ export async function registerProxy(app: FastifyInstance, options: ProxyOptions)
       for (const name of forwardedResponseHeaders) {
         const value = upstream.headers.get(name);
         if (value === null) continue;
+        // fetch decodes a compressed body, so its encoded length would be wrong.
+        if (name === "content-length" && upstream.headers.has("content-encoding")) continue;
         // dac-plane names a created record by its Surface API path; the
         // browser reaches that path through this server's /api prefix.
         reply.header(

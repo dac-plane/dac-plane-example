@@ -28,7 +28,7 @@ interface Result<T> {
   response: Response;
 }
 
-const isProblem = (value: unknown): value is Problem =>
+export const isProblem = (value: unknown): value is Problem =>
   typeof value === "object" && value !== null && "title" in value && "type" in value;
 
 /** Returns the body of a successful response, or throws an APIError with the problem. */

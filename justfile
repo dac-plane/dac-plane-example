@@ -63,3 +63,7 @@ compose-check:
 
 # The local equivalent of the CI gate.
 ci: lint lint-workflows contract-check typecheck test build compose-check image
+
+# Exercise submission, event resumption, decisions, artifacts, review and cancellation against a live pilot.
+pilot-smoke url="http://127.0.0.1:3000":
+    node scripts/pilot-smoke.mjs {{ quote(url) }}

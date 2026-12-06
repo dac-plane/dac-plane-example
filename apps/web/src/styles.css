@@ -212,6 +212,37 @@ button:disabled {
   white-space: pre-wrap;
 }
 
+.artifacts {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.artifact {
+  display: grid;
+  gap: 8px;
+}
+
+.artifact .actions {
+  align-items: center;
+}
+
+.artifact-text {
+  margin: 0;
+  padding: 12px;
+  max-height: 480px;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .badge {
   display: inline-block;
   padding: 1px 8px;

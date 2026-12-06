@@ -58,9 +58,22 @@ stays in the server and never reaches the browser.
 
 1. **Agents:** create an agent. Its runtime and environment default to the providers the stack provisioned.
 2. **Tasks:** delegate a task to it, for example a written review of a public Git repository.
-3. **Attention:** the tenant's first policy asks the owner before the agent runs a command or writes a file.
-   Approve once, always, or deny.
-4. **The task:** follow its events, then accept the result, reject it or send it back for changes.
+3. **Attention:** the inbox announces new requests. Answer a question using the prompts shown, or inspect the
+   proposed command, file path or connector call before choosing whether to approve it. When no proposal is
+   available, you can deny the request.
+4. **The task:** follow its events, read the review it attaches or download it, then accept the result, reject it
+   or send it back for changes.
+
+## Run the live smoke test
+
+With the pilot running, run `just pilot-smoke`. Pass the application's origin if it uses another port.
+The test creates an agent and two tasks in the pilot tenant. It submits a review of a small seeded README,
+reconnects to the task event stream with `Last-Event-ID`, downloads the result artifact and checks its size
+and SHA-256, accepts the revision and verifies cancellation of a separate task.
+
+The test prompts you to decide each proposed action once or answer a question if Codex asks one. Use a test
+tenant and inspect each proposed action before approving it. The two tasks remain in the tenant as evidence.
+The command exits on provider failure or an unexpected API response and needs no credentials of its own.
 
 ## Operate
 

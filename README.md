@@ -6,12 +6,9 @@ them, decide what they may do, and review what they deliver, through dac-plane's
 It is a small web app built for the pilot team to use, not a product: tasks, approvals, results and reviews stay in
 dac-plane, and the application keeps no records of its own. Its server holds the token, so the browser never does.
 
-It currently runs against dac-plane v0.3.0 with Codex in E2B sandboxes. Where v0.3.0 serves nothing yet, the app says
-so: artifact content ([dac-plane#153](https://github.com/dac-plane/dac-plane/issues/153), merged for the next
-release), a task list ([#155](https://github.com/dac-plane/dac-plane/issues/155)), a provider list
-([#156](https://github.com/dac-plane/dac-plane/issues/156)), a question's words
-([#157](https://github.com/dac-plane/dac-plane/issues/157)) and what an approval allows
-([#161](https://github.com/dac-plane/dac-plane/issues/161)).
+The example uses the published dac-plane v0.7.0 release with Codex in E2B sandboxes and SeaweedFS for
+artifacts. The pilot signs in through a Keycloak service client for one tenant. The attention inbox shows
+question prompts and available approval details, and results include artifact previews and downloads.
 
 ## Documentation
 

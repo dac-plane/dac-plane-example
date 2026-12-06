@@ -8,11 +8,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List tasks
+         * @description The tasks the principal may read, newest first by creation: its own, or the tenant's for a tenant reader. Pages are keyed by creation time, which never changes, so a task submitted between two pages is not skipped or repeated; walk older pages with next_cursor until it is absent. An updated task does not move. Read the tenant's event stream for what changed.
+         */
+        get: operations["listTasks"];
         put?: never;
         /**
          * Submit a task
-         * @description With agent_id the task is delegated to that active agent and records the revision current at submission; providers the body omits come from that revision. Delegation to a missing or retired agent is refused with 422, and with 503 until the database is migrated.
+         * @description With agent_id the task is delegated to that active agent and records the revision current at submission; providers the body omits come from that revision. An optional message_id keeps the original identifier. Supply context_id to attach the task to an existing conversation with the same tenant, owner and agent. Unknown or inaccessible contexts return 404. Delegation to a missing or retired agent is refused with 422. Features that require a pending database migration return 503.
          */
         post: operations["submitTask"];
         delete?: never;
@@ -132,6 +136,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tenants/{tenant}/tasks/{task}/artifacts/{artifact}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read an artifact
+         * @description The admitted record of an artifact of the task: its kind, media type, size, digest, producer and commit time (ADR-0025). Readable by whoever may read the task.
+         */
+        get: operations["getArtifact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenants/{tenant}/tasks/{task}/artifacts/{artifact}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download an artifact's content
+         * @description The committed bytes, relayed by dac-plane from the artifact store and checked against the record (ADR-0025). Served as an attachment with the record's media type, Content-Length and Repr-Digest (RFC 9530); never rendered in this origin. A response aborted before its end did not deliver the artifact.
+         */
+        get: operations["getArtifactContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tenants/{tenant}/tasks/{task}/events": {
         parameters: {
             query?: never;
@@ -194,7 +238,7 @@ export interface paths {
         put?: never;
         /**
          * Decide an attention request
-         * @description If-Match carries the attention request version.
+         * @description If-Match carries the attention request version. An answer to a question that has stored text carries that text as answer, one string per prompt id, and answer_digest, its digest in the canonical form of RFC 8785; the text must answer every prompt and match the digest. While a rollout has not migrated the database, an answer with text is refused with 503 not-migrated.
          */
         post: operations["decide"];
         delete?: never;
@@ -392,6 +436,46 @@ export interface paths {
          */
         put: operations["reviseAgent"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenants/{tenant}/agents/{agent}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend an agent
+         * @description Stops new delegation and new connection grants until the agent is resumed. Accepted work continues; cancel a task to stop it. The agent keeps its name. Only the principal that created the agent suspends it. If-Match carries the agent version.
+         */
+        post: operations["suspendAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenants/{tenant}/agents/{agent}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume an agent
+         * @description Admits new delegation to a suspended agent again. Only the principal that created the agent resumes it. If-Match carries the agent version.
+         */
+        post: operations["resumeAgent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -614,6 +698,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tenants/{tenant}/attention/{attention}/action-proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Inspect a pending action proposal
+         * @description A named responder can read the exact proposed effect of a pending action approval. Other principals, closed or expired approvals, and approvals without proposal evidence receive 404. The ETag is the attention version for the decision.
+         */
+        get: operations["getActionProposal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tenants/{tenant}/attention/{attention}/connector-call": {
         parameters: {
             query?: never;
@@ -634,42 +738,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tenants/{tenant}/attention/{attention}/question": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a question
+         * @description Only the task owner may read the prompts a runtime put to a person before answering. Other actors, including tenant readers, and requests that are not a question or have no stored text receive 404. The ETag is the attention version for the decision. Answer with kind answer, the answer text keyed by prompt id, and answer_digest, the SHA-256 of that text in the canonical form of RFC 8785 (ADR-0026).
+         */
+        get: operations["getQuestion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenants/{tenant}/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List providers
+         * @description The tenant's runtime and environment providers, the two roles a surface names when creating an agent or submitting a task. Each has an identifier, its role, an optional name set by trusted provisioning and, for a runtime, its harness mode (work is steered only through a live harness). No adapter identity, endpoint or credential, and no artifact store, is listed. Every principal of the tenant may read it.
+         */
+        get: operations["listProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @description Opaque record identifier: a canonical lowercase UUIDv7. */
         uuidv7: string;
-        /** Format: date-time */
-        timestamp: string;
-        /** @description What a budget counts; amounts are integers in this unit with no conversion. */
-        unit: string;
-        /** @description A non-negative budget amount, bounded to 2^53-1 so JSON consumers read it exactly. */
-        amount: number;
-        /**
-         * SubmitTaskRequest
-         * @description Body of POST /v1/tenants/{tenant}/tasks. With agent_id the task is delegated to that agent at its current revision, and each provider omitted defaults to that revision's.
-         */
-        "submit-task-request.schema": {
-            agent_id?: components["schemas"]["uuidv7"];
-            provider_id?: components["schemas"]["uuidv7"];
-            environment_provider_id?: components["schemas"]["uuidv7"];
-            objective: string;
-            acceptance_criteria: string[];
-            /** @enum {unknown} */
-            demand?: "person" | "background";
-            deadline: components["schemas"]["timestamp"];
-            unit: components["schemas"]["unit"];
-            ceiling: components["schemas"]["amount"];
-            amount: components["schemas"]["amount"];
-            spend?: boolean;
-        };
         generation: number;
         /** @description The agent revision a task was delegated to, fixed at submission. */
         agentReference: {
             agent_id: components["schemas"]["uuidv7"];
             revision: components["schemas"]["generation"];
         };
+        /** Format: date-time */
+        timestamp: string;
         /**
          * Task
          * @description The delegated unit of work a principal owns. rejected (review rejection) is distinct from failed (execution).
@@ -690,6 +812,57 @@ export interface components {
                 /** @enum {unknown} */
                 event: "submit" | "dispatch" | "await_input" | "input_resolved" | "input_unresolved" | "propose_result" | "execution_failed" | "retry" | "verification_passed" | "verification_failed" | "accept" | "request_changes" | "reject" | "cancel" | "stop_confirmed";
             };
+        };
+        /**
+         * TaskList
+         * @description One page of the tasks a principal may read, newest first by creation (ADR-0028). next_cursor is sent back as cursor for the following page; it is absent on the last page.
+         */
+        "task-list.schema": {
+            tasks: components["schemas"]["task.schema"][];
+            next_cursor?: string;
+            /** @description Task IDs mapped to their conversation's first task ID, when requested. Omitted entries use their own task ID. */
+            contexts?: {
+                [key: string]: components["schemas"]["uuidv7"];
+            };
+            total?: number;
+        };
+        /**
+         * Problem
+         * @description An RFC 9457 problem document. detail never echoes request content.
+         */
+        "problem.schema": {
+            /** Format: uri */
+            type: string;
+            title: string;
+            status: number;
+            detail?: string;
+        };
+        /** @description What a budget counts; amounts are integers in this unit with no conversion. */
+        unit: string;
+        /** @description A non-negative budget amount, bounded to 2^53-1 so JSON consumers read it exactly. */
+        amount: number;
+        /**
+         * SubmitTaskRequest
+         * @description Body of POST /v1/tenants/{tenant}/tasks. With agent_id the task is delegated to that agent at its current revision, and each provider omitted defaults to that revision's.
+         */
+        "submit-task-request.schema": {
+            agent_id?: components["schemas"]["uuidv7"];
+            /** @description Original message identifier, from 1 to 256 UTF-8 bytes. */
+            message_id?: string;
+            /** @description First task in the conversation, belonging to the same owner and agent in this tenant. */
+            context_id?: components["schemas"]["uuidv7"];
+            provider_id?: components["schemas"]["uuidv7"];
+            environment_provider_id?: components["schemas"]["uuidv7"];
+            objective: string;
+            acceptance_criteria: string[];
+            /** @enum {unknown} */
+            demand?: "person" | "background";
+            /** @description Required without agent_id. An agent-delegated task defaults to one hour from its original submission. */
+            deadline?: components["schemas"]["timestamp"];
+            unit: components["schemas"]["unit"];
+            ceiling: components["schemas"]["amount"];
+            amount: components["schemas"]["amount"];
+            spend?: boolean;
         };
         /**
          * Attempt
@@ -842,17 +1015,6 @@ export interface components {
             };
         };
         /**
-         * Problem
-         * @description An RFC 9457 problem document. detail never echoes request content.
-         */
-        "problem.schema": {
-            /** Format: uri */
-            type: string;
-            title: string;
-            status: number;
-            detail?: string;
-        };
-        /**
          * @description How the action catalogue partitions an action for authority.
          * @enum {unknown}
          */
@@ -936,10 +1098,19 @@ export interface components {
          */
         "task-view.schema": {
             task: components["schemas"]["task.schema"];
+            /** @description First task in the conversation when the context differs from this task's ID. */
+            context_id?: components["schemas"]["uuidv7"];
             attempt?: components["schemas"]["attempt.schema"];
             open_attention: components["schemas"]["attention-request.schema"][];
             spend_challenge?: components["schemas"]["spend-challenge.schema"];
             revisions: components["schemas"]["revision-view.schema"][];
+            /** @description Recent durable task interactions in chronological order. Available only to the owner on request. */
+            history?: {
+                id: string;
+                /** @enum {unknown} */
+                kind: "brief" | "question" | "answer" | "approval" | "review";
+                content: Record<string, never>;
+            }[];
         };
         /**
          * SpendAssertionRequest
@@ -998,11 +1169,28 @@ export interface components {
             review: components["schemas"]["result-review.schema"];
             rework?: components["schemas"]["submission.schema"];
         };
+        /** @description A provider's opaque identifier for a native resource. */
+        nativeRef: string;
+        manifestFields: {
+            artifact_id: components["schemas"]["uuidv7"];
+            tenant_id: components["schemas"]["uuidv7"];
+            task_id: components["schemas"]["uuidv7"];
+            attempt_id: components["schemas"]["uuidv7"];
+            operation_id: components["schemas"]["uuidv7"];
+            producer_id: components["schemas"]["uuidv7"];
+            /** @enum {unknown} */
+            kind: "code_change" | "test_result" | "visual_proof" | "external_action" | "agent_claim";
+            digest: components["schemas"]["digest"];
+            size: components["schemas"]["amount"];
+            media_type: string;
+            source_revision?: components["schemas"]["nativeRef"];
+            writer_epoch: components["schemas"]["generation"];
+        };
         /** @description Opaque, resumable position in one stream: a cursor from another stream or tenant is reset. */
         cursor: string;
         /**
          * Event
-         * @description One committed lifecycle event. record_version is the record's own gapless revision.
+         * @description One committed lifecycle event. record_version is the record's own gapless revision. An attention create event announces a pending request.
          */
         "event.schema": {
             cursor: components["schemas"]["cursor"];
@@ -1019,7 +1207,7 @@ export interface components {
                 /** @description Opaque, resumable position in one stream: a cursor from another stream or tenant is reset. */
                 cursor: string;
             };
-        };
+        } & unknown;
         /**
          * EventPage
          * @description One page of events. When reset is true the cursor could not be resumed: re-read snapshots and continue from next_cursor.
@@ -1037,13 +1225,21 @@ export interface components {
             attention: components["schemas"]["attention-request.schema"][];
         };
         /**
+         * Answer
+         * @description A person's answer to a question (ADR-0026): the prompt id mapped to a one-element array holding the answer string. The digest recorded in the decision is the SHA-256 of this object in the canonical form of RFC 8785.
+         */
+        "answer.schema": {
+            [key: string]: string[];
+        };
+        /**
          * DecisionRequest
-         * @description Body of POST .../attention/{attention}/decisions.
+         * @description Body of POST .../attention/{attention}/decisions. An answer decision carries answer_digest, and answer, the text it is the digest of (ADR-0026); the control plane refuses an answer whose digest differs.
          */
         "decision-request.schema": {
             /** @enum {unknown} */
             kind: "approve_once" | "approve_standing" | "deny" | "answer";
             answer_digest?: components["schemas"]["digest"];
+            answer?: components["schemas"]["answer.schema"];
         };
         /**
          * DecisionResult
@@ -1112,6 +1308,8 @@ export interface components {
         agentRole: string;
         /** @description Standing instructions delivered to the runtime beside each task's brief. */
         agentInstructions: string;
+        /** @description Who pays for an agent, in its creator's vocabulary. Read by the creator only. */
+        billingAccount: string;
         /**
          * Agent
          * @description What a tenant delegates work to: a named role with standing instructions and default providers. Not a principal; a task delegated to it is owned and authorised by the principal that submitted it. It holds no model identifier, credential or tool list.
@@ -1126,14 +1324,15 @@ export interface components {
             provider_id: components["schemas"]["uuidv7"];
             environment_provider_id: components["schemas"]["uuidv7"];
             revision: components["schemas"]["generation"];
+            billing_account?: components["schemas"]["billingAccount"];
             /** @enum {unknown} */
-            state: "active" | "retired";
+            state: "active" | "suspended" | "retired";
             version: components["schemas"]["generation"];
             created_at: components["schemas"]["timestamp"];
             updated_at: components["schemas"]["timestamp"];
             $defs: {
                 /** @enum {unknown} */
-                event: "revise" | "retire";
+                event: "revise" | "suspend" | "resume" | "retire";
             };
         };
         /**
@@ -1144,8 +1343,20 @@ export interface components {
             agents: components["schemas"]["agent.schema"][];
         };
         /**
+         * AgentCreateRequest
+         * @description Body of POST /v1/tenants/{tenant}/agents: the agent's whole profile and, optionally, who pays for it, which is fixed at creation.
+         */
+        "agent-create-request.schema": {
+            name: components["schemas"]["agentName"];
+            role: components["schemas"]["agentRole"];
+            instructions?: components["schemas"]["agentInstructions"];
+            provider_id: components["schemas"]["uuidv7"];
+            environment_provider_id: components["schemas"]["uuidv7"];
+            billing_account?: components["schemas"]["billingAccount"];
+        };
+        /**
          * AgentRequest
-         * @description Body of POST /v1/tenants/{tenant}/agents and PUT /v1/tenants/{tenant}/agents/{agent}: the agent's whole profile. A revision replaces it as a whole. It holds no model identifier, credential or tool list.
+         * @description Body of PUT /v1/tenants/{tenant}/agents/{agent}, and the profile part of creation: the agent's whole profile. A revision replaces it as a whole. It holds no model identifier, credential or tool list.
          */
         "agent-request.schema": {
             name: components["schemas"]["agentName"];
@@ -1311,6 +1522,33 @@ export interface components {
             expires_at: components["schemas"]["timestamp"];
         };
         /**
+         * ActionProposal
+         * @description Bounded exact effect and a digest of the underlying provider evidence. The canonical proposal JSON is hashed by the attention request.
+         */
+        "action-proposal.schema": {
+            /** @enum {unknown} */
+            action: "process.exec" | "fs.write";
+            command?: string;
+            cwd?: string;
+            path?: string;
+            evidence_digest: components["schemas"]["digest"];
+        } & (unknown & {
+            command?: unknown;
+            cwd?: unknown;
+            path?: unknown;
+        });
+        /**
+         * AttentionActionProposal
+         * @description Exact proposed effect for a pending action approval, visible to its responders.
+         */
+        "action-proposal.schema-2": {
+            attention_id: components["schemas"]["uuidv7"];
+            attention_version: number;
+            scope?: components["schemas"]["scope"];
+            action_digest: components["schemas"]["digest"];
+            proposal: components["schemas"]["action-proposal.schema"];
+        };
+        /**
          * ConnectorProposal
          * @description Owner-only exact proposed tool arguments, bound to an attention request and its decision version.
          */
@@ -1322,6 +1560,58 @@ export interface components {
             tool: string;
             input: Record<string, never>;
             input_digest: components["schemas"]["digest"];
+        };
+        prompt: {
+            id: string;
+            header?: string;
+            text: string;
+            options?: {
+                label: string;
+                description?: string;
+            }[];
+            other?: boolean;
+        };
+        /**
+         * Question
+         * @description The ordered prompts a runtime put to a person (ADR-0026). A prompt with options accepts one of their labels, or free text when other is set; a prompt without options accepts free text. A prompt a runtime marks secret is never carried.
+         */
+        "question.schema": {
+            prompts: components["schemas"]["prompt"][];
+            $defs: {
+                prompt: {
+                    id: string;
+                    header?: string;
+                    text: string;
+                    options?: {
+                        label: string;
+                        description?: string;
+                    }[];
+                    other?: boolean;
+                };
+            };
+        };
+        /**
+         * QuestionView
+         * @description Owner-only text of a question a runtime asked, bound to the attention version used for the decision (ADR-0026).
+         */
+        "question-view.schema": {
+            attention_id: components["schemas"]["uuidv7"];
+            attention_version: number;
+            question: components["schemas"]["question.schema"];
+        };
+        /**
+         * ProviderList
+         * @description The runtime and environment providers of the tenant a surface may name when creating an agent or submitting a task (ADR-0028). It holds what a person needs to choose one: no adapter identity, endpoint or credential, and no artifact store.
+         */
+        "provider-list.schema": {
+            providers: {
+                provider_id: components["schemas"]["uuidv7"];
+                /** @enum {unknown} */
+                role: "runtime" | "environment";
+                name?: string;
+                /** @enum {unknown} */
+                harness_mode?: "off" | "shadow" | "live";
+            }[];
         };
     };
     responses: {
@@ -1435,10 +1725,14 @@ export interface components {
         Tenant: components["schemas"]["uuidv7"];
         /** @description The task. */
         Task: components["schemas"]["uuidv7"];
+        /** @description Maximum number of recent task interactions to include. Available only to the task owner. */
+        TaskHistoryLimit: number;
         /** @description The attempt. */
         Attempt: components["schemas"]["uuidv7"];
         /** @description The result revision. */
         Revision: components["schemas"]["uuidv7"];
+        /** @description An artifact of the task's result revisions. */
+        Artifact: components["schemas"]["uuidv7"];
         /** @description The attention request. */
         Attention: components["schemas"]["uuidv7"];
         /** @description The migration pass. */
@@ -1451,6 +1745,24 @@ export interface components {
         IfMatch: string;
         /** @description Resume after this cursor; Last-Event-ID takes precedence. */
         After: components["schemas"]["cursor"];
+        /** @description Only tasks last updated at or after this timestamp. */
+        TaskUpdatedAfter: string;
+        /** @description Include the number of visible tasks matching the filters before cursor pagination. */
+        TaskIncludeTotal: boolean;
+        /** @description Only tasks in one of these states. Repeat the query parameter for additional states. */
+        TaskState: ("draft" | "queued" | "running" | "waiting_input" | "verifying" | "ready_for_review" | "cancelling" | "succeeded" | "failed" | "rejected" | "cancelled")[];
+        /** @description Only tasks delegated to this agent. */
+        TaskAgent: components["schemas"]["uuidv7"];
+        /** @description Only tasks in the conversation identified by its first task ID. */
+        TaskContext: components["schemas"]["uuidv7"];
+        /** @description Include conversation IDs for tasks whose conversation began with a different task. */
+        TaskIncludeContexts: boolean;
+        /** @description The page size, 50 by default. */
+        TaskLimit: number;
+        /** @description The next_cursor of the page before. */
+        TaskCursor: string;
+        /** @description Only providers in this role. */
+        ProviderRole: "runtime" | "environment";
         /** @description SSE resume cursor. A malformed or foreign cursor is answered with a reset. */
         LastEventID: string;
         /** @description Page size, 1 to 500; default 100. */
@@ -1468,6 +1780,8 @@ export interface components {
         };
     };
     headers: {
+        /** @description Optional RFC 8288 link with relation https://dac-plane.dev/relations/a2a-agent-card. Served for active agents when an A2A public origin is configured. */
+        AgentCardLink: string;
         /** @description Strong entity tag carrying the record version. */
         ETag: string;
     };
@@ -1475,6 +1789,50 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listTasks: {
+        parameters: {
+            query?: {
+                /** @description Only tasks in one of these states. Repeat the query parameter for additional states. */
+                state?: components["parameters"]["TaskState"];
+                /** @description Only tasks delegated to this agent. */
+                agent?: components["parameters"]["TaskAgent"];
+                /** @description Only tasks in the conversation identified by its first task ID. */
+                context?: components["parameters"]["TaskContext"];
+                /** @description Include conversation IDs for tasks whose conversation began with a different task. */
+                include_contexts?: components["parameters"]["TaskIncludeContexts"];
+                /** @description The page size, 50 by default. */
+                limit?: components["parameters"]["TaskLimit"];
+                /** @description The next_cursor of the page before. */
+                cursor?: components["parameters"]["TaskCursor"];
+                /** @description Only tasks last updated at or after this timestamp. */
+                updated_after?: components["parameters"]["TaskUpdatedAfter"];
+                /** @description Include the number of visible tasks matching the filters before cursor pagination. */
+                include_total?: components["parameters"]["TaskIncludeTotal"];
+            };
+            header?: never;
+            path: {
+                /** @description The tenant; the bearer identity must be bound to a principal of it. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of tasks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["task-list.schema"];
+                };
+            };
+            401: components["responses"]["Problem401"];
+            403: components["responses"]["Problem403"];
+            422: components["responses"]["Problem422"];
+            500: components["responses"]["Problem500"];
+        };
+    };
     submitTask: {
         parameters: {
             query?: never;
@@ -1518,7 +1876,10 @@ export interface operations {
     };
     getTask: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Maximum number of recent task interactions to include. Available only to the task owner. */
+                history_limit?: components["parameters"]["TaskHistoryLimit"];
+            };
             header?: never;
             path: {
                 /** @description The tenant; the bearer identity must be bound to a principal of it. */
@@ -1543,6 +1904,7 @@ export interface operations {
             401: components["responses"]["Problem401"];
             403: components["responses"]["Problem403"];
             404: components["responses"]["Problem404"];
+            422: components["responses"]["Problem422"];
             500: components["responses"]["Problem500"];
         };
     };
@@ -1739,6 +2101,90 @@ export interface operations {
             500: components["responses"]["Problem500"];
         };
     };
+    getArtifact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The tenant; the bearer identity must be bound to a principal of it. */
+                tenant: components["parameters"]["Tenant"];
+                /** @description The task. */
+                task: components["parameters"]["Task"];
+                /** @description An artifact of the task's result revisions. */
+                artifact: components["parameters"]["Artifact"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The artifact record. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["manifestFields"];
+                };
+            };
+            401: components["responses"]["Problem401"];
+            403: components["responses"]["Problem403"];
+            404: components["responses"]["Problem404"];
+            500: components["responses"]["Problem500"];
+        };
+    };
+    getArtifactContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The tenant; the bearer identity must be bound to a principal of it. */
+                tenant: components["parameters"]["Tenant"];
+                /** @description The task. */
+                task: components["parameters"]["Task"];
+                /** @description An artifact of the task's result revisions. */
+                artifact: components["parameters"]["Artifact"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The artifact's bytes. */
+            200: {
+                headers: {
+                    /** @description The SHA-256 digest of the bytes, as sha-256=:base64:. */
+                    "Repr-Digest"?: string;
+                    /** @description The artifact's digest, quoted. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            401: components["responses"]["Problem401"];
+            403: components["responses"]["Problem403"];
+            404: components["responses"]["Problem404"];
+            500: components["responses"]["Problem500"];
+            /** @description artifact-mismatch: the store answered with a length that differs from the admitted record. Nothing is sent. Bytes whose digest differs are detected while relaying, and the response is aborted instead. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["problem.schema"];
+                };
+            };
+            /** @description artifact-unavailable: the content cannot be read now. The store is not connected to this replica, did not negotiate downloads, refused, or downloads are not configured. The record stays readable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["problem.schema"];
+                };
+            };
+        };
+    };
     taskEvents: {
         parameters: {
             query?: {
@@ -1875,6 +2321,7 @@ export interface operations {
             422: components["responses"]["Problem422"];
             428: components["responses"]["Problem428"];
             500: components["responses"]["Problem500"];
+            503: components["responses"]["Problem503"];
         };
     };
     tenantEvents: {
@@ -2209,13 +2656,14 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["agent-request.schema"];
+                "application/json": components["schemas"]["agent-create-request.schema"];
             };
         };
         responses: {
             /** @description The agent. Replaying the same Idempotency-Key and body returns it again. */
             201: {
                 headers: {
+                    Link: components["headers"]["AgentCardLink"];
                     ETag: components["headers"]["ETag"];
                     /** @description URL of the created agent. */
                     Location?: string;
@@ -2251,6 +2699,7 @@ export interface operations {
             /** @description The agent at its current revision. */
             200: {
                 headers: {
+                    Link: components["headers"]["AgentCardLink"];
                     ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
@@ -2288,6 +2737,89 @@ export interface operations {
         };
         responses: {
             /** @description The agent at its new revision. */
+            200: {
+                headers: {
+                    Link: components["headers"]["AgentCardLink"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["agent.schema"];
+                };
+            };
+            400: components["responses"]["Problem400"];
+            401: components["responses"]["Problem401"];
+            403: components["responses"]["Problem403"];
+            404: components["responses"]["Problem404"];
+            409: components["responses"]["Problem409"];
+            412: components["responses"]["Problem412"];
+            422: components["responses"]["Problem422"];
+            428: components["responses"]["Problem428"];
+            500: components["responses"]["Problem500"];
+            503: components["responses"]["Problem503"];
+        };
+    };
+    suspendAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-chosen key, 1 to 128 bytes; the command nonce. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description The strong ETag of the record version the command was decided on. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description The tenant; the bearer identity must be bound to a principal of it. */
+                tenant: components["parameters"]["Tenant"];
+                /** @description The agent. */
+                agent: components["parameters"]["Agent"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EmptyCommand"];
+        responses: {
+            /** @description The suspended agent. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["agent.schema"];
+                };
+            };
+            400: components["responses"]["Problem400"];
+            401: components["responses"]["Problem401"];
+            403: components["responses"]["Problem403"];
+            404: components["responses"]["Problem404"];
+            409: components["responses"]["Problem409"];
+            412: components["responses"]["Problem412"];
+            422: components["responses"]["Problem422"];
+            428: components["responses"]["Problem428"];
+            500: components["responses"]["Problem500"];
+            503: components["responses"]["Problem503"];
+        };
+    };
+    resumeAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-chosen key, 1 to 128 bytes; the command nonce. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description The strong ETag of the record version the command was decided on. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description The tenant; the bearer identity must be bound to a principal of it. */
+                tenant: components["parameters"]["Tenant"];
+                /** @description The agent. */
+                agent: components["parameters"]["Agent"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EmptyCommand"];
+        responses: {
+            /** @description The active agent. */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -2781,6 +3313,36 @@ export interface operations {
             503: components["responses"]["Problem503"];
         };
     };
+    getActionProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The tenant; the bearer identity must be bound to a principal of it. */
+                tenant: components["parameters"]["Tenant"];
+                /** @description The attention request. */
+                attention: components["parameters"]["Attention"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The immutable proposed effect and its approval version. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["action-proposal.schema-2"];
+                };
+            };
+            401: components["responses"]["Problem401"];
+            403: components["responses"]["Problem403"];
+            404: components["responses"]["Problem404"];
+            500: components["responses"]["Problem500"];
+        };
+    };
     getConnectorProposal: {
         parameters: {
             query?: never;
@@ -2808,6 +3370,66 @@ export interface operations {
             401: components["responses"]["Problem401"];
             403: components["responses"]["Problem403"];
             404: components["responses"]["Problem404"];
+            500: components["responses"]["Problem500"];
+        };
+    };
+    getQuestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The tenant; the bearer identity must be bound to a principal of it. */
+                tenant: components["parameters"]["Tenant"];
+                /** @description The attention request. */
+                attention: components["parameters"]["Attention"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The text of the question a runtime asked. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["question-view.schema"];
+                };
+            };
+            401: components["responses"]["Problem401"];
+            403: components["responses"]["Problem403"];
+            404: components["responses"]["Problem404"];
+            500: components["responses"]["Problem500"];
+        };
+    };
+    listProviders: {
+        parameters: {
+            query?: {
+                /** @description Only providers in this role. */
+                role?: components["parameters"]["ProviderRole"];
+            };
+            header?: never;
+            path: {
+                /** @description The tenant; the bearer identity must be bound to a principal of it. */
+                tenant: components["parameters"]["Tenant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The providers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["provider-list.schema"];
+                };
+            };
+            401: components["responses"]["Problem401"];
+            403: components["responses"]["Problem403"];
+            422: components["responses"]["Problem422"];
             500: components["responses"]["Problem500"];
         };
     };

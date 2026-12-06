@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "dac-plane Surface API",
-    "version": "1.2.0",
+    "version": "1.5.0",
     "description": "Surface API v1 (ADR-0007). Commands map one-to-one onto application commands; mutating requests require Idempotency-Key, and commands that change an existing record require If-Match with its ETag. Errors are RFC 9457 problems."
   },
   "security": [
@@ -12,10 +12,68 @@
   ],
   "paths": {
     "/v1/tenants/{tenant}/tasks": {
+      "get": {
+        "operationId": "listTasks",
+        "summary": "List tasks",
+        "description": "The tasks the principal may read, newest first by creation: its own, or the tenant's for a tenant reader. Pages are keyed by creation time, which never changes, so a task submitted between two pages is not skipped or repeated; walk older pages with next_cursor until it is absent. An updated task does not move. Read the tenant's event stream for what changed.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Tenant"
+          },
+          {
+            "$ref": "#/components/parameters/TaskState"
+          },
+          {
+            "$ref": "#/components/parameters/TaskAgent"
+          },
+          {
+            "$ref": "#/components/parameters/TaskContext"
+          },
+          {
+            "$ref": "#/components/parameters/TaskIncludeContexts"
+          },
+          {
+            "$ref": "#/components/parameters/TaskLimit"
+          },
+          {
+            "$ref": "#/components/parameters/TaskCursor"
+          },
+          {
+            "$ref": "#/components/parameters/TaskUpdatedAfter"
+          },
+          {
+            "$ref": "#/components/parameters/TaskIncludeTotal"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of tasks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../jsonschema/surface/task-list.schema.json"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        }
+      },
       "post": {
         "operationId": "submitTask",
         "summary": "Submit a task",
-        "description": "With agent_id the task is delegated to that active agent and records the revision current at submission; providers the body omits come from that revision. Delegation to a missing or retired agent is refused with 422, and with 503 until the database is migrated.",
+        "description": "With agent_id the task is delegated to that active agent and records the revision current at submission; providers the body omits come from that revision. An optional message_id keeps the original identifier. Supply context_id to attach the task to an existing conversation with the same tenant, owner and agent. Unknown or inaccessible contexts return 404. Delegation to a missing or retired agent is refused with 422. Features that require a pending database migration return 503.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Tenant"
@@ -93,6 +151,9 @@
           },
           {
             "$ref": "#/components/parameters/Task"
+          },
+          {
+            "$ref": "#/components/parameters/TaskHistoryLimit"
           }
         ],
         "responses": {
@@ -119,6 +180,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -428,6 +492,125 @@
         }
       }
     },
+    "/v1/tenants/{tenant}/tasks/{task}/artifacts/{artifact}": {
+      "get": {
+        "operationId": "getArtifact",
+        "summary": "Read an artifact",
+        "description": "The admitted record of an artifact of the task: its kind, media type, size, digest, producer and commit time (ADR-0025). Readable by whoever may read the task.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Tenant"
+          },
+          {
+            "$ref": "#/components/parameters/Task"
+          },
+          {
+            "$ref": "#/components/parameters/Artifact"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The artifact record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../jsonschema/lifecycle/artifact.schema.json"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        }
+      }
+    },
+    "/v1/tenants/{tenant}/tasks/{task}/artifacts/{artifact}/content": {
+      "get": {
+        "operationId": "getArtifactContent",
+        "summary": "Download an artifact's content",
+        "description": "The committed bytes, relayed by dac-plane from the artifact store and checked against the record (ADR-0025). Served as an attachment with the record's media type, Content-Length and Repr-Digest (RFC 9530); never rendered in this origin. A response aborted before its end did not deliver the artifact.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Tenant"
+          },
+          {
+            "$ref": "#/components/parameters/Task"
+          },
+          {
+            "$ref": "#/components/parameters/Artifact"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The artifact's bytes.",
+            "headers": {
+              "Repr-Digest": {
+                "description": "The SHA-256 digest of the bytes, as sha-256=:base64:.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The artifact's digest, quoted.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "application/octet-stream"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "502": {
+            "description": "artifact-mismatch: the store answered with a length that differs from the admitted record. Nothing is sent. Bytes whose digest differs are detected while relaying, and the response is aborted instead.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../jsonschema/surface/problem.schema.json"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "artifact-unavailable: the content cannot be read now. The store is not connected to this replica, did not negotiate downloads, refused, or downloads are not configured. The record stays readable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "../jsonschema/surface/problem.schema.json"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/tenants/{tenant}/tasks/{task}/events": {
       "get": {
         "operationId": "taskEvents",
@@ -613,9 +796,12 @@
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
           }
         },
-        "description": "If-Match carries the attention request version.",
+        "description": "If-Match carries the attention request version. An answer to a question that has stored text carries that text as answer, one string per prompt id, and answer_digest, its digest in the canonical form of RFC 8785; the text must answer every prompt and match the digest. While a rollout has not migrated the database, an answer with text is refused with 503 not-migrated.",
         "requestBody": {
           "required": true,
           "content": {
@@ -906,7 +1092,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "../jsonschema/surface/agent-request.schema.json"
+                "$ref": "../jsonschema/surface/agent-create-request.schema.json"
               }
             }
           }
@@ -922,6 +1108,9 @@
               }
             },
             "headers": {
+              "Link": {
+                "$ref": "#/components/headers/AgentCardLink"
+              },
               "ETag": {
                 "$ref": "#/components/headers/ETag"
               },
@@ -1010,6 +1199,9 @@
               }
             },
             "headers": {
+              "Link": {
+                "$ref": "#/components/headers/AgentCardLink"
+              },
               "ETag": {
                 "$ref": "#/components/headers/ETag"
               }
@@ -1060,6 +1252,151 @@
         "responses": {
           "200": {
             "description": "The agent at its new revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../jsonschema/lifecycle/agent.schema.json"
+                }
+              }
+            },
+            "headers": {
+              "Link": {
+                "$ref": "#/components/headers/AgentCardLink"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem412"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        }
+      }
+    },
+    "/v1/tenants/{tenant}/agents/{agent}/suspend": {
+      "post": {
+        "operationId": "suspendAgent",
+        "summary": "Suspend an agent",
+        "description": "Stops new delegation and new connection grants until the agent is resumed. Accepted work continues; cancel a task to stop it. The agent keeps its name. Only the principal that created the agent suspends it. If-Match carries the agent version.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Tenant"
+          },
+          {
+            "$ref": "#/components/parameters/Agent"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/EmptyCommand"
+        },
+        "responses": {
+          "200": {
+            "description": "The suspended agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../jsonschema/lifecycle/agent.schema.json"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem412"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        }
+      }
+    },
+    "/v1/tenants/{tenant}/agents/{agent}/resume": {
+      "post": {
+        "operationId": "resumeAgent",
+        "summary": "Resume an agent",
+        "description": "Admits new delegation to a suspended agent again. Only the principal that created the agent resumes it. If-Match carries the agent version.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Tenant"
+          },
+          {
+            "$ref": "#/components/parameters/Agent"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/EmptyCommand"
+        },
+        "responses": {
+          "200": {
+            "description": "The active agent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1839,6 +2176,50 @@
         }
       }
     },
+    "/v1/tenants/{tenant}/attention/{attention}/action-proposal": {
+      "get": {
+        "operationId": "getActionProposal",
+        "summary": "Inspect a pending action proposal",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Tenant"
+          },
+          {
+            "$ref": "#/components/parameters/Attention"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The immutable proposed effect and its approval version.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../jsonschema/surface/action-proposal.schema.json"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "description": "A named responder can read the exact proposed effect of a pending action approval. Other principals, closed or expired approvals, and approvals without proposal evidence receive 404. The ETag is the attention version for the decision."
+      }
+    },
     "/v1/tenants/{tenant}/attention/{attention}/connector-call": {
       "get": {
         "operationId": "getConnectorProposal",
@@ -1881,6 +2262,89 @@
           }
         },
         "description": "Only the task owner may read the exact canonical tool input and digest before deciding. Other actors, including tenant readers, receive 404. The ETag is the attention version for the decision."
+      }
+    },
+    "/v1/tenants/{tenant}/attention/{attention}/question": {
+      "get": {
+        "operationId": "getQuestion",
+        "summary": "Read a question",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Tenant"
+          },
+          {
+            "$ref": "#/components/parameters/Attention"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The text of the question a runtime asked.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../jsonschema/surface/question-view.schema.json"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "description": "Only the task owner may read the prompts a runtime put to a person before answering. Other actors, including tenant readers, and requests that are not a question or have no stored text receive 404. The ETag is the attention version for the decision. Answer with kind answer, the answer text keyed by prompt id, and answer_digest, the SHA-256 of that text in the canonical form of RFC 8785 (ADR-0026)."
+      }
+    },
+    "/v1/tenants/{tenant}/providers": {
+      "get": {
+        "operationId": "listProviders",
+        "summary": "List providers",
+        "description": "The tenant's runtime and environment providers, the two roles a surface names when creating an agent or submitting a task. Each has an identifier, its role, an optional name set by trusted provisioning and, for a runtime, its harness mode (work is steered only through a live harness). No adapter identity, endpoint or credential, and no artifact store, is listed. Every principal of the tenant may read it.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Tenant"
+          },
+          {
+            "$ref": "#/components/parameters/ProviderRole"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The providers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../jsonschema/surface/provider-list.schema.json"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        }
       }
     }
   },
@@ -1932,6 +2396,16 @@
           "$ref": "../jsonschema/identity/common.schema.json#/$defs/uuidv7"
         }
       },
+      "TaskHistoryLimit": {
+        "name": "history_limit",
+        "in": "query",
+        "description": "Maximum number of recent task interactions to include. Available only to the task owner.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        }
+      },
       "Attempt": {
         "name": "attempt",
         "in": "path",
@@ -1946,6 +2420,15 @@
         "in": "path",
         "required": true,
         "description": "The result revision.",
+        "schema": {
+          "$ref": "../jsonschema/identity/common.schema.json#/$defs/uuidv7"
+        }
+      },
+      "Artifact": {
+        "name": "artifact",
+        "in": "path",
+        "required": true,
+        "description": "An artifact of the task's result revisions.",
         "schema": {
           "$ref": "../jsonschema/identity/common.schema.json#/$defs/uuidv7"
         }
@@ -2007,6 +2490,82 @@
           "$ref": "../jsonschema/surface/event.schema.json#/$defs/cursor"
         }
       },
+      "TaskUpdatedAfter": {
+        "name": "updated_after",
+        "in": "query",
+        "description": "Only tasks last updated at or after this timestamp.",
+        "schema": { "type": "string", "format": "date-time" }
+      },
+      "TaskIncludeTotal": {
+        "name": "include_total",
+        "in": "query",
+        "description": "Include the number of visible tasks matching the filters before cursor pagination.",
+        "schema": { "type": "boolean", "default": false }
+      },
+      "TaskState": {
+        "name": "state",
+        "in": "query",
+        "required": false,
+        "description": "Only tasks in one of these states. Repeat the query parameter for additional states.",
+        "schema": {
+          "type": "array",
+          "maxItems": 11,
+          "items": { "enum": ["draft", "queued", "running", "waiting_input", "verifying", "ready_for_review", "cancelling", "succeeded", "failed", "rejected", "cancelled"] }
+        }
+      },
+      "TaskAgent": {
+        "name": "agent",
+        "in": "query",
+        "required": false,
+        "description": "Only tasks delegated to this agent.",
+        "schema": {
+          "$ref": "../jsonschema/identity/common.schema.json#/$defs/uuidv7"
+        }
+      },
+      "TaskContext": {
+        "name": "context",
+        "in": "query",
+        "required": false,
+        "description": "Only tasks in the conversation identified by its first task ID.",
+        "schema": {"$ref": "../jsonschema/identity/common.schema.json#/$defs/uuidv7"}
+      },
+      "TaskIncludeContexts": {
+        "name": "include_contexts",
+        "in": "query",
+        "required": false,
+        "description": "Include conversation IDs for tasks whose conversation began with a different task.",
+        "schema": {"type": "boolean", "default": false}
+      },
+      "TaskLimit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "description": "The page size, 50 by default.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "TaskCursor": {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "description": "The next_cursor of the page before.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "ProviderRole": {
+        "name": "role",
+        "in": "query",
+        "required": false,
+        "description": "Only providers in this role.",
+        "schema": {
+          "enum": ["runtime", "environment"]
+        }
+      },
       "LastEventID": {
         "name": "Last-Event-ID",
         "in": "header",
@@ -2047,6 +2606,12 @@
       }
     },
     "headers": {
+      "AgentCardLink": {
+        "description": "Optional RFC 8288 link with relation https://dac-plane.dev/relations/a2a-agent-card. Served for active agents when an A2A public origin is configured.",
+        "schema": {
+          "type": "string"
+        }
+      },
       "ETag": {
         "description": "Strong entity tag carrying the record version.",
         "schema": {
