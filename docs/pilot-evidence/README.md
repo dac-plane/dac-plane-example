@@ -4,6 +4,8 @@ This run exercised the reference application from [PR #6](https://github.com/dac
 against the published [dac-plane v0.7.0](https://github.com/dac-plane/dac-plane/releases/tag/v0.7.0) release,
 using Codex and E2B.
 
+Use the [validation index](VALIDATION.md) to find each screenshot, the tested endpoints, and their results.
+
 ## Delegate a task
 
 The task form collects the agent, objective, acceptance criteria, deadline, and initial budget. This screenshot
