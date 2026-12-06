@@ -1,0 +1,8 @@
+node scripts/pilot-smoke.mjs 'http://127.0.0.1:3037'
+Submitted review task 01a24ba6-714b-7cce-895e-407bc552b995
+Reconnected with Last-Event-ID and received the next lifecycle event
+Should the README review focus on installation or testing onboarding gaps? Testing (Recommended) | Installation
+Answer: Recorded answer at attention version 1
+Downloaded review artifact (499 bytes, SHA-256 matched)
+Accepted the result revision; the task succeeded
+Cancelled a separate task

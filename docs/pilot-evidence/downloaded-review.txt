@@ -1,0 +1,5 @@
+EXAMPLE-PILOT-REVIEW
+
+Review focus: Testing onboarding gaps
+
+Finding: The README does not document how to run tests, describe the test framework, or list any test commands. New contributors have no way to verify their changes without reading the source code to discover the test setup. The README should add a "Testing" section that documents the test command, the test framework used, and any setup required before running tests (e.g., installing dependencies, environment variables, or fixtures).
