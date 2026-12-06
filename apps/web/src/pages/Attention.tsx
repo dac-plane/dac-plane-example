@@ -2,7 +2,7 @@ import type { Schemas } from "@dac-plane-example/surface-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
-import { APIError, type Event, streamPath, surface, unwrap, useConfig } from "../api.ts";
+import { APIError, type Event, streamPath, surface, unwrap, useConfig, versioned } from "../api.ts";
 import {
   formatTime,
   ProblemNotice,
@@ -24,72 +24,92 @@ const kindLabel: Record<AttentionRequest["kind"], string> = {
   blocked_work: "Blocked",
 };
 
-/** The digest dac-plane records for an answer: SHA-256 of its UTF-8 bytes. */
-export async function answerDigest(text: string): Promise<string> {
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+type Answer = Schemas["answer.schema"];
+type Decision = Schemas["decision-request.schema"];
+
+export async function answerDigest(answer: Answer): Promise<string> {
+  // RFC 8785 sorts property names by UTF-16 code unit. Serialize entries
+  // individually so integer-like prompt IDs also keep that order.
+  const entries = Object.keys(answer)
+    .sort()
+    .map((id) => `${JSON.stringify(id)}:${JSON.stringify(answer[id])}`);
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`{${entries.join(",")}}`),
+  );
   const hex = [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
   return `sha256:${hex}`;
 }
 
-/**
- * Whether a tenant event can change what is waiting on the owner. dac-plane
- * v0.3.0 emits no event when it creates an attention request, only when one
- * changes state; its attempt and task move to waiting_input at the same time,
- * so that move is taken as the signal for a new request.
- */
 export function changesAttention(event: Event): boolean {
-  return event.record_kind === "attention_request" || event.to_state === "waiting_input";
+  return event.record_kind === "attention_request";
 }
 
-// ConnectorProposal shows the exact tool call an approval would let through.
-// dac-plane serves it to the connection's owner only; anyone else, and an
-// approval that is not a connector call, gets 404 and sees nothing here.
-function ConnectorProposal({ tenant, request }: { tenant: string; request: AttentionRequest }) {
-  const proposal = useQuery({
-    queryKey: ["connector-call", tenant, request.attention_id, request.version],
-    retry: false,
-    queryFn: async () =>
-      unwrap(
-        await surface.GET("/v1/tenants/{tenant}/attention/{attention}/connector-call", {
-          params: { path: { tenant, attention: request.attention_id } },
-        }),
-      ),
-  });
-  if (proposal.error instanceof APIError && proposal.error.status === 404) return null;
-  if (proposal.error) return <ProblemNotice error={proposal.error} />;
-  if (!proposal.data) return null;
-  const stale = proposal.data.attention_version !== request.version;
-  return (
-    <div className="proposal">
-      <p>
-        Connector call <code>{proposal.data.tool}</code> on connection{" "}
-        <span className="mono">{shortID(proposal.data.connection_id)}</span>
-      </p>
-      <pre className="mono">{JSON.stringify(proposal.data.input, null, 2)}</pre>
-      <p className="muted mono">{proposal.data.input_digest}</p>
-      {stale ? (
-        <p className="problem">The request changed since this proposal; reload before deciding.</p>
-      ) : null}
-    </div>
-  );
-}
+const missing = (error: unknown) => error instanceof APIError && error.status === 404;
 
 function AttentionCard({ tenant, request }: { tenant: string; request: AttentionRequest }) {
   const queryClient = useQueryClient();
   const command = useCommandKey();
-  const [answer, setAnswer] = useState("");
+  const [answers, setAnswers] = useState(new Map<string, string>());
+  const path = { tenant, attention: request.attention_id };
+  const etag = `"${request.version}"`;
+  const pending = request.state === "pending";
+  const approval = request.kind === "action_approval";
+  const question = useQuery({
+    queryKey: ["question", tenant, request.attention_id, request.version],
+    enabled: pending && request.kind === "question",
+    retry: false,
+    queryFn: async () =>
+      versioned(
+        await surface.GET("/v1/tenants/{tenant}/attention/{attention}/question", {
+          params: { path },
+        }),
+      ),
+  });
+  const proposal = useQuery({
+    queryKey: ["action-proposal", tenant, request.attention_id, request.version],
+    enabled: pending && approval,
+    retry: false,
+    queryFn: async () => {
+      const action = await surface.GET(
+        "/v1/tenants/{tenant}/attention/{attention}/action-proposal",
+        {
+          params: { path },
+        },
+      );
+      if (action.response.status !== 404) {
+        return { kind: "action" as const, ...versioned(action) };
+      }
+      const connector = await surface.GET(
+        "/v1/tenants/{tenant}/attention/{attention}/connector-call",
+        {
+          params: { path },
+        },
+      );
+      return { kind: "connector" as const, ...versioned(connector) };
+    },
+  });
+  const prompts = question.data?.value.question.prompts ?? [];
+  const promptReady =
+    question.data?.etag === etag && question.data.value.attention_version === request.version;
+  const shown = proposal.data;
+  const approvalReady =
+    shown?.etag === etag &&
+    shown.value.attention_version === request.version &&
+    (shown.kind === "connector" || shown.value.action_digest === request.action_digest);
 
   const decide = useMutation({
     mutationFn: async (kind: DecisionKind) => {
-      const body =
-        kind === "answer" ? { kind, answer_digest: await answerDigest(answer) } : { kind };
+      let body: Decision = { kind };
+      if (kind === "answer") {
+        const answer = Object.fromEntries(prompts.map(({ id }) => [id, [answers.get(id) ?? ""]]));
+        body = { kind, answer, answer_digest: await answerDigest(answer) };
+      }
       return unwrap(
         await surface.POST("/v1/tenants/{tenant}/attention/{attention}/decisions", {
           params: {
-            path: { tenant, attention: request.attention_id },
-            // The decision is made on the version the person was shown; a
-            // request that changed since is refused (412), not decided blind.
-            header: { "Idempotency-Key": command.keyFor(body), "If-Match": `"${request.version}"` },
+            path,
+            header: { "Idempotency-Key": command.keyFor(body), "If-Match": etag },
           },
           body,
         }),
@@ -101,9 +121,6 @@ function AttentionCard({ tenant, request }: { tenant: string; request: Attention
     },
   });
 
-  const pending = request.state === "pending";
-  const approval = request.kind === "action_approval";
-
   return (
     <li className="row">
       <div className="row-main">
@@ -114,81 +131,153 @@ function AttentionCard({ tenant, request }: { tenant: string; request: Attention
         <p className="muted">
           Asked {formatTime(request.created_at)} · expires {formatTime(request.expires_at)}
         </p>
-        {approval ? (
-          <>
-            <p className="muted mono">action {request.action_digest}</p>
-            <ConnectorProposal tenant={tenant} request={request} />
-          </>
-        ) : (
-          <p className="muted">
-            dac-plane does not yet serve the words of a question or deliver the words of an answer
-            (dac-plane#157). It records the SHA-256 digest of what you write here.
-          </p>
-        )}
-      </div>
-      {pending ? (
-        approval ? (
-          <div className="actions">
-            <button
-              type="button"
-              disabled={decide.isPending}
-              onClick={() => decide.mutate("approve_once")}
-            >
-              Approve once
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              disabled={decide.isPending}
-              onClick={() => {
-                if (window.confirm("Approve this action standing, for later requests too?")) {
-                  decide.mutate("approve_standing");
-                }
-              }}
-            >
-              Always approve
-            </button>
-            <button
-              type="button"
-              className="danger"
-              disabled={decide.isPending}
-              onClick={() => decide.mutate("deny")}
-            >
-              Deny
-            </button>
+        {approvalReady && shown.kind === "action" ? (
+          <div className="proposal">
+            <p>
+              <code>{shown.value.proposal.action}</code>
+            </p>
+            <pre className="mono">{shown.value.proposal.command ?? shown.value.proposal.path}</pre>
+            {shown.value.proposal.cwd ? (
+              <p>
+                Working directory: <code>{shown.value.proposal.cwd}</code>
+              </p>
+            ) : null}
+            {shown.value.scope ? (
+              <p>
+                Scope:{" "}
+                <code>
+                  {shown.value.scope.class}
+                  {shown.value.scope.target ? `: ${shown.value.scope.target}` : ""}
+                </code>
+              </p>
+            ) : null}
+            <p className="muted mono">{shown.value.action_digest}</p>
           </div>
+        ) : null}
+        {approvalReady && shown.kind === "connector" ? (
+          <div className="proposal">
+            <p>
+              Connector call <code>{shown.value.tool}</code> on connection{" "}
+              <span className="mono">{shortID(shown.value.connection_id)}</span>
+            </p>
+            <pre className="mono">{JSON.stringify(shown.value.input, null, 2)}</pre>
+            <p className="muted mono">{shown.value.input_digest}</p>
+          </div>
+        ) : null}
+        {missing(proposal.error) ? (
+          <p className="muted">Proposal details are unavailable.</p>
         ) : (
-          <form
-            className="form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              decide.mutate("answer");
+          <ProblemNotice error={proposal.error} />
+        )}
+        {missing(question.error) ? (
+          <p className="muted">Question text is unavailable.</p>
+        ) : (
+          <ProblemNotice error={question.error} />
+        )}
+        {(question.data && !promptReady) || (shown && !approvalReady) ? (
+          <p className="problem">The request changed. Refresh before deciding.</p>
+        ) : null}
+      </div>
+      {pending && approval ? (
+        <div className="actions">
+          <button
+            type="button"
+            disabled={!approvalReady || decide.isPending}
+            onClick={() => decide.mutate("approve_once")}
+          >
+            Approve once
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={!approvalReady || decide.isPending}
+            onClick={() => {
+              if (window.confirm("Approve this action standing, for later requests too?")) {
+                decide.mutate("approve_standing");
+              }
             }}
           >
-            <label>
-              Answer
-              <textarea
-                required
-                rows={2}
-                value={answer}
-                onChange={(e) => setAnswer(e.target.value)}
-              />
-            </label>
-            <div className="actions">
-              <button type="submit" disabled={decide.isPending || answer.trim() === ""}>
-                Send answer
-              </button>
-              <button
-                type="button"
-                className="danger"
-                disabled={decide.isPending}
-                onClick={() => decide.mutate("deny")}
-              >
-                Deny
-              </button>
-            </div>
-          </form>
-        )
+            Always approve
+          </button>
+        </div>
+      ) : null}
+      {pending && promptReady ? (
+        <form
+          className="form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            decide.mutate("answer");
+          }}
+        >
+          {prompts.map((prompt) => {
+            const setAnswer = (value: string) =>
+              setAnswers((current) => new Map(current).set(prompt.id, value));
+            const field = `${request.attention_id}-${prompt.id}`;
+            return (
+              <div key={prompt.id}>
+                {prompt.header ? <strong>{prompt.header}</strong> : null}
+                <label htmlFor={field}>
+                  {prompt.text}
+                  {prompt.options?.length && !prompt.other ? (
+                    <select
+                      id={field}
+                      required
+                      value={answers.get(prompt.id) ?? ""}
+                      onChange={(event) => setAnswer(event.target.value)}
+                    >
+                      <option value="">Choose an answer</option>
+                      {prompt.options.map(({ label, description }) => (
+                        <option key={label} value={label}>
+                          {description ? `${label}: ${description}` : label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <textarea
+                      id={field}
+                      required
+                      maxLength={2048}
+                      rows={2}
+                      value={answers.get(prompt.id) ?? ""}
+                      onChange={(event) => setAnswer(event.target.value)}
+                    />
+                  )}
+                </label>
+                {prompt.other && prompt.options?.length ? (
+                  <div className="actions">
+                    {prompt.options.map(({ label, description }) => (
+                      <button
+                        key={label}
+                        type="button"
+                        className="secondary"
+                        title={description}
+                        onClick={() => setAnswer(label)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+          <button
+            type="submit"
+            disabled={decide.isPending || !prompts.every(({ id }) => answers.get(id)?.trim())}
+          >
+            Send answer
+          </button>
+        </form>
+      ) : null}
+      {pending ? (
+        <button
+          type="button"
+          className="danger"
+          disabled={decide.isPending}
+          onClick={() => decide.mutate("deny")}
+        >
+          Deny
+        </button>
       ) : null}
       {decide.data ? (
         <p className="muted">
@@ -233,7 +322,11 @@ export function AttentionPage() {
       ) : null}
       <ul className="list">
         {(attention.data ?? []).map((request) => (
-          <AttentionCard key={request.attention_id} tenant={tenant} request={request} />
+          <AttentionCard
+            key={`${request.attention_id}:${request.version}`}
+            tenant={tenant}
+            request={request}
+          />
         ))}
       </ul>
     </Section>

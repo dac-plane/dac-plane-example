@@ -1,5 +1,5 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../src/App.tsx";
 import { answerDigest, changesAttention } from "../src/pages/Attention.tsx";
 import { agent, config, renderAt, tenant } from "./render.tsx";
@@ -27,6 +27,8 @@ function request(kind: string, extra: Record<string, unknown> = {}) {
   };
 }
 
+afterEach(cleanup);
+
 beforeEach(() => {
   api.requests = [];
 });
@@ -37,12 +39,22 @@ const decisions = () =>
   );
 
 describe("attention", () => {
-  it("answers a question with the digest of the answer, on the version shown", async () => {
+  it("sends the answer text and canonical digest on the version shown", async () => {
     api.handle = (r) => {
       const path = new URL(r.url).pathname;
       if (path === "/api/config") return json(config);
       if (path === `/api/v1/tenants/${tenant}/attention`)
         return json({ attention: [request("question")] });
+      if (path.endsWith("/question")) {
+        return json(
+          {
+            attention_id: attention,
+            attention_version: 3,
+            question: { prompts: [{ id: "answer", text: "May I proceed?" }] },
+          },
+          { headers: { etag: '"3"' } },
+        );
+      }
       if (path.endsWith("/decisions")) {
         return json({
           attention_id: attention,
@@ -54,7 +66,7 @@ describe("attention", () => {
       return new Response(null, { status: 404 });
     };
     renderAt("/attention", <App />);
-    fireEvent.change(await screen.findByLabelText("Answer"), {
+    fireEvent.change(await screen.findByLabelText("May I proceed?"), {
       target: { value: "Yes, go ahead." },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
@@ -65,9 +77,56 @@ describe("attention", () => {
     expect(sent.headers.get("idempotency-key")).toBeTruthy();
     expect(await sent.json()).toEqual({
       kind: "answer",
-      // printf 'Yes, go ahead.' | shasum -a 256
-      answer_digest: "sha256:fb11cab17926b4f757b9fc6080b83d7eddf066312bc0c4792b62c31e01ab829e",
+      answer: { answer: ["Yes, go ahead."] },
+      answer_digest: await answerDigest({ answer: ["Yes, go ahead."] }),
     });
+  });
+
+  it.each([3, 4])("binds command approval to the shown version (%s)", async (version) => {
+    const actionDigest = `sha256:${"a".repeat(64)}`;
+    api.handle = (r) => {
+      const path = new URL(r.url).pathname;
+      if (path === "/api/config") return json(config);
+      if (path === `/api/v1/tenants/${tenant}/attention`) {
+        return json({ attention: [request("action_approval", { action_digest: actionDigest })] });
+      }
+      if (path.endsWith("/action-proposal")) {
+        return json(
+          {
+            attention_id: attention,
+            attention_version: version,
+            action_digest: actionDigest,
+            scope: { class: "subject", target: "workspace" },
+            proposal: {
+              action: "process.exec",
+              command: "printf hello",
+              evidence_digest: actionDigest,
+            },
+          },
+          { headers: { etag: `"${version}"` } },
+        );
+      }
+      if (path.endsWith("/decisions")) {
+        return json({ attention_id: attention, kind: "approve_once", state: "decided" });
+      }
+      return new Response(null, { status: 404 });
+    };
+    renderAt("/attention", <App />);
+    const approve = await screen.findByRole("button", { name: "Approve once" });
+    if (version !== 3) {
+      expect(
+        await screen.findByText("The request changed. Refresh before deciding."),
+      ).toBeDefined();
+      expect((approve as HTMLButtonElement).disabled).toBe(true);
+      expect(decisions()).toHaveLength(0);
+      return;
+    }
+    expect(await screen.findByText("printf hello")).toBeDefined();
+    fireEvent.click(approve);
+    await waitFor(() => expect(decisions()).toHaveLength(1));
+    const [sent] = decisions() as [Request];
+    expect(sent.headers.get("if-match")).toBe('"3"');
+    expect(await sent.json()).toEqual({ kind: "approve_once" });
   });
 
   it("shows a connector proposal and approves it once", async () => {
@@ -86,15 +145,18 @@ describe("attention", () => {
         });
       }
       if (path.endsWith("/connector-call")) {
-        return json({
-          attention_id: attention,
-          operation_id: "01a1e8b0-0000-7000-8000-000000000002",
-          connection_id: "01a1e8b0-0000-7000-8000-000000000003",
-          attention_version: 3,
-          tool: "get_issue",
-          input: { number: 42 },
-          input_digest: `sha256:${"b".repeat(64)}`,
-        });
+        return json(
+          {
+            attention_id: attention,
+            operation_id: "01a1e8b0-0000-7000-8000-000000000002",
+            connection_id: "01a1e8b0-0000-7000-8000-000000000003",
+            attention_version: 3,
+            tool: "get_issue",
+            input: { number: 42 },
+            input_digest: `sha256:${"b".repeat(64)}`,
+          },
+          { headers: { etag: '"3"' } },
+        );
       }
       if (path.endsWith("/decisions")) {
         return json({
@@ -117,9 +179,9 @@ describe("attention", () => {
 });
 
 describe("answerDigest", () => {
-  it("is the SHA-256 of the UTF-8 bytes, as dac-plane's guide computes it", async () => {
-    expect(await answerDigest("abc")).toBe(
-      "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  it("hashes integer-like prompt IDs in canonical order", async () => {
+    expect(await answerDigest({ 2: ["yes"], 10: ["no"] })).toBe(
+      "sha256:500e484e8d25340906e98833889af5f40a1bcf17dcf6a289dd6480af943f9ed9",
     );
   });
 });
@@ -187,11 +249,9 @@ describe("changesAttention", () => {
   const event = (record_kind: string, to_state: string) =>
     ({ record_kind, to_state }) as Parameters<typeof changesAttention>[0];
 
-  it("refreshes on an attention request's change and on work that starts waiting", () => {
+  it("refreshes when an attention request is created or changes state", () => {
+    expect(changesAttention(event("attention_request", "pending"))).toBe(true);
     expect(changesAttention(event("attention_request", "decided"))).toBe(true);
-    // dac-plane announces a new request only through this move.
-    expect(changesAttention(event("attempt", "waiting_input"))).toBe(true);
-    expect(changesAttention(event("task", "waiting_input"))).toBe(true);
   });
 
   it("ignores events that cannot change what is waiting", () => {

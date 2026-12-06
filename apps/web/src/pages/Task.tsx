@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import {
+  APIError,
   type Event,
+  isProblem,
   streamPath,
   surface,
   type TaskView,
@@ -201,6 +203,107 @@ type Disposition = "accept" | "request_changes" | "reject";
 
 const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000).toISOString();
 
+/** Text artifacts up to this size are shown in the page; larger ones are only downloaded. */
+const previewLimit = 256 * 1024;
+
+const isText = (mediaType: string) =>
+  /^text\//.test(mediaType) || /^application\/(json|x-ndjson)\b/.test(mediaType);
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+}
+
+// ArtifactItem shows an artifact's admitted record and its content. dac-plane
+// checks the bytes against the record's length and digest while relaying them
+// and aborts a body that does not match, so a preview that loads completely is
+// the committed artifact. The text is rendered as text, never as markup.
+function ArtifactItem({
+  tenant,
+  task,
+  artifact,
+}: {
+  tenant: string;
+  task: string;
+  artifact: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const record = useQuery({
+    queryKey: ["artifact", tenant, task, artifact],
+    queryFn: async () =>
+      unwrap(
+        await surface.GET("/v1/tenants/{tenant}/tasks/{task}/artifacts/{artifact}", {
+          params: { path: { tenant, task, artifact } },
+        }),
+      ),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const contentPath = `/api/v1/tenants/${tenant}/tasks/${task}/artifacts/${artifact}/content`;
+  const preview = useQuery({
+    queryKey: ["artifact-content", tenant, task, artifact],
+    enabled: open,
+    staleTime: Number.POSITIVE_INFINITY,
+    queryFn: async () => {
+      const response = await fetch(contentPath);
+      if (!response.ok) {
+        const body: unknown = await response.json().catch(() => undefined);
+        throw new APIError(response.status, isProblem(body) ? body : undefined);
+      }
+      return response.text();
+    },
+  });
+
+  if (record.error) {
+    return (
+      <li>
+        <span className="mono">{shortID(artifact)}</span> <ProblemNotice error={record.error} />
+      </li>
+    );
+  }
+  if (!record.data) {
+    return (
+      <li>
+        <span className="mono">{shortID(artifact)}</span> <span className="muted">Loading…</span>
+      </li>
+    );
+  }
+  const { kind, media_type: mediaType, size, digest } = record.data;
+  const previewable = isText(mediaType) && size <= previewLimit;
+  return (
+    <li className="artifact">
+      <div>
+        <strong>{kind.replaceAll("_", " ")}</strong>{" "}
+        <span className="muted">
+          {mediaType} · {formatSize(size)}
+        </span>{" "}
+        <span className="mono muted" title={digest}>
+          {shortID(artifact)}
+        </span>
+      </div>
+      <div className="actions">
+        {previewable ? (
+          <button type="button" onClick={() => setOpen((value) => !value)}>
+            {open ? "Hide" : "Read"}
+          </button>
+        ) : null}
+        <a href={contentPath} download>
+          Download
+        </a>
+      </div>
+      {open ? (
+        preview.error ? (
+          <ProblemNotice error={preview.error} />
+        ) : preview.data === undefined ? (
+          <p className="muted">Loading…</p>
+        ) : (
+          <pre className="artifact-text">{preview.data}</pre>
+        )
+      ) : null}
+    </li>
+  );
+}
+
 // Results lists the proposed revisions. The newest one can be reviewed while
 // the task is ready for review: accepted, rejected, or sent back for changes,
 // which schedules a new attempt with the providers and budget given here.
@@ -275,19 +378,15 @@ function Results({
                 ))}
               </div>
               <p className="muted">Proposed {formatTime(revision.created_at)}</p>
-              <p>
-                {revision.artifact_ids.length} artifact
-                {revision.artifact_ids.length === 1 ? "" : "s"}:{" "}
-                {revision.artifact_ids.map((artifact) => (
-                  <span key={artifact} className="mono">
-                    {shortID(artifact)}{" "}
-                  </span>
-                ))}
-              </p>
-              <p className="muted">
-                Their content cannot be shown yet: the Surface API does not serve artifacts
-                (dac-plane#153).
-              </p>
+              {revision.artifact_ids.length === 0 ? (
+                <p className="muted">No artifacts.</p>
+              ) : (
+                <ul className="artifacts">
+                  {revision.artifact_ids.map((artifact) => (
+                    <ArtifactItem key={artifact} tenant={tenant} task={id} artifact={artifact} />
+                  ))}
+                </ul>
+              )}
             </div>
           </li>
         ))}

@@ -105,6 +105,32 @@ describe("proxy", () => {
     expect(request.headers.cookie).toBeUndefined();
   });
 
+  it("relays an artifact download with its attachment, length, digest and sandbox", async () => {
+    const bytes = "# Review\n\nLooks fine.\n";
+    const headers = {
+      "content-type": "text/markdown",
+      "content-length": String(Buffer.byteLength(bytes)),
+      "content-disposition": 'attachment; filename="artifact.md"',
+      "repr-digest": "sha-256=:abc=:",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "sandbox; default-src 'none'",
+    };
+    respond = (_req, res) => {
+      res.writeHead(200, headers);
+      res.end(bytes);
+    };
+    current = await app();
+    const response = await current.inject({
+      method: "GET",
+      url: `/api/v1/tenants/${tenant}/tasks/t1/artifacts/a1/content`,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toBe(bytes);
+    for (const [name, value] of Object.entries(headers)) {
+      expect(response.headers[name], name).toBe(value);
+    }
+  });
+
   it("passes a problem document through unchanged", async () => {
     const problem = { type: "https://dac-plane.dev/problems/stale", title: "Stale", status: 412 };
     respond = (_req, res) => {

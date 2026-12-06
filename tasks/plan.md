@@ -1,8 +1,8 @@
 # Reference application for dac-plane
 
 Tracker: https://github.com/dac-plane/dac-plane/issues/97 (epic #94).
-Builds against: dac-plane `v0.3.0`, Surface API `1.2.0`, adapter kit `v0.3.0`, from the release's
-`release-manifest.json`, `dac-plane-contracts-v0.3.0.tar.gz` and `dac-plane-compose-v0.3.0.tar.gz`.
+Builds against: dac-plane `v0.7.0`, Surface API `1.5.0`, adapter kit `v0.7.0`, from the release's
+`release-manifest.json`, `dac-plane-contracts-v0.7.0.tar.gz` and `dac-plane-compose-v0.7.0.tar.gz`.
 
 ## What it is
 
@@ -19,7 +19,7 @@ artifact and proposes a result; the owner reads it, requests changes or accepts 
 
 ## Boundary
 
-- Only the published Surface API, the released OpenAPI document and adapter kit v0.3.0. No dac-plane source,
+- Only the published Surface API, the released OpenAPI document and adapter kit v0.7.0. No dac-plane source,
   no `internal/` packages, no database access, no simulator controls.
 - dac-plane failures are shown as they are: the problem's status, type and detail reach the user.
 - No secret in the browser, the repository, a log or CI output.
@@ -31,7 +31,7 @@ artifact and proposes a result; the owner reads it, requests changes or accepts 
 | Web UI | TypeScript, React, Vite, TanStack Query | A client in another language than dac-plane proves the published contract stands on its own. |
 | API client | Generated from the released `surface-v1.json` with openapi-typescript and openapi-fetch | Types come from the contract, and a version bump regenerates them. |
 | Server | TypeScript on Node (Fastify) | Holds tokens server-side, relays the event stream, adds idempotency keys and ETags. |
-| Connector | Go on adapter kit v0.3.0 | Shows the released kit used outside the repository. |
+| Connector | Go on adapter kit v0.7.0 | Shows the released kit used outside the repository. |
 | Workspace | pnpm workspace plus one Go module |  |
 | Deployment | One application image; a compose file that runs it beside the released dac-plane stack, pinned by digest |  |
 
@@ -58,8 +58,8 @@ Each stage is one pull request in this repository, with its own CI.
 
 ## Depends on dac-plane
 
-- **#153, artifact metadata and download.** Surface API 1.2.0 lists artifact identifiers only. Stage 5 shows
-  the identifiers until #153 ships, and the downloads follow with it.
+- **#153, artifact metadata and download.** Available in the pinned release. A result shows each
+  artifact's record; a text artifact is read in the page, and every artifact can be downloaded.
 - **User sign-in.** Deferred: one service principal for now. Stage 3 keeps the token source behind an
   interface so OpenID Connect sign-in (authorization code with PKCE) for each user can replace it. A web
   application whose users sign in themselves needs no dac-plane change; only a chat surface needs #152.

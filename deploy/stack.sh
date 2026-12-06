@@ -80,6 +80,25 @@ missing() {
   done
 }
 
+# pin_images points pilot.env's images at the pinned release's digests. The
+# generator writes pilot.env once and never again, so without this a stack
+# configured for an older release would keep running it after the pin moves.
+# The manifest names the release's images dac-plane, dac-codex-adapter and so
+# on; pilot.env names them DAC_PLANE_IMAGE, DAC_CODEX_ADAPTER_IMAGE.
+pin_images() {
+  for name in $(jq -r '.images | keys[]' "$work/release-manifest.json"); do
+    image=$(jq -er --arg n "$name" '.images[$n]' "$work/release-manifest.json")
+    case "$image" in *@sha256:*) ;; *) echo "image $name is not named by digest" >&2; exit 1 ;; esac
+    var="$(printf '%s' "$name" | tr 'a-z-' 'A-Z_')_IMAGE"
+    if grep -q "^$var=" "$home/pilot.env"; then
+      tmp=$(mktemp "$home/pilot.env.XXXXXX")
+      sed "s|^$var=.*|$var=$image|" "$home/pilot.env" >"$tmp"
+      chmod 0600 "$tmp"
+      mv "$tmp" "$home/pilot.env"
+    fi
+  done
+}
+
 up() {
   fetch
   # A configuration generated now cannot open databases another configuration
@@ -94,6 +113,7 @@ up() {
     fi
   fi
   "$compose_dir/generate-pilot-config.sh" "$home" "$work/release-manifest.json"
+  pin_images
   gaps=$(missing)
   if [ -n "$gaps" ]; then
     echo "The stack needs these before it can start (docs/setup.md, step 2):" >&2
@@ -134,8 +154,8 @@ check() {
 case "${1:-}" in
   fetch) fetch ;;
   up) up ;;
-  down) load; compose down ;;
-  compose) shift; load; compose "$@" ;;
+  down) fetch; load; compose down ;;
+  compose) shift; fetch; load; compose "$@" ;;
   check) check ;;
   *) sed -n '2,13p' "$0" >&2; exit 2 ;;
 esac
